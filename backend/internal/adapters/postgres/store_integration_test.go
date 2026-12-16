@@ -150,8 +150,12 @@ func TestMigrationAndSeedOnEmptyDatabase(t *testing.T) {
 	if err := Migrate(ctx, db); err != nil {
 		t.Fatalf("second migrate: %v", err)
 	}
-	if got := scalar(t, db, `SELECT count(*) FROM schema_migrations`); got != 1 {
-		t.Fatalf("applied migrations = %d, want 1", got)
+	// Every embedded version is applied exactly once, 0001 first.
+	if got := scalar(t, db, `SELECT count(*) FROM schema_migrations`); got != int64(len(migrationFiles)) {
+		t.Fatalf("applied migrations = %d, want %d", got, len(migrationFiles))
+	}
+	if migrationFiles[0].name != "0001_init.sql" || migrationFiles[1].name != "0002_auth.sql" || len(migrationFiles) != 2 {
+		t.Fatalf("unexpected migration set: %v", []string{migrationFiles[0].name, migrationFiles[1].name})
 	}
 
 	ledgerID := newLedger(t, db, "2026-12-16")

@@ -4,6 +4,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"io"
 	"mime"
@@ -11,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/duckdzung/moneko-app/backend/internal/ledger/domain"
 	"github.com/duckdzung/moneko-app/backend/internal/ledger/usecase"
@@ -47,9 +49,24 @@ type Identity interface {
 }
 
 // Dependencies are everything the router needs.
+//
+// Exactly one identity mode is selected:
+//
+//   - demo: Identity is the fixed synthetic identity; Auth must be nil. The
+//     caller is responsible for keeping the listener on loopback.
+//   - auth: Auth and PublicOrigin are set; Identity must be nil. The caller is
+//     resolved only from the session cookie and Origin is enforced on every
+//     auth POST and ledger write.
 type Dependencies struct {
 	Service  *usecase.Service
 	Identity Identity
+	// Auth is the username/password use case. Nil selects demo mode.
+	Auth AuthService
+	// PublicOrigin is the one trusted HTTPS origin in auth mode, for example
+	// "https://app.example.com".
+	PublicOrigin string
+	// AuthOptions are optional and apply only in auth mode.
+	AuthOptions AuthOptions
 	// Telemetry is optional. When set, its middleware runs before every route
 	// and each handler opens a ledger command span and classifies its outcome,
 	// so the HTTP log line and the ledger.command metric always agree.
@@ -59,9 +76,38 @@ type Dependencies struct {
 
 // handlers holds the use case and the identity resolver; no Gin types leave this package.
 type handlers struct {
-	service  *usecase.Service
-	identity Identity
-	tel      *telemetry.Telemetry
+	service     *usecase.Service
+	identity    Identity // demo mode only
+	auth        AuthService
+	authOptions AuthOptions
+	origin      *originPolicy
+	gate        *authGate
+	tel         *telemetry.Telemetry
+}
+
+// ledger resolves the caller's ledger before any ledger effect. A false
+// return means the caller is unknown and carries the telemetry outcome. In
+// auth mode the 401 or 500 is already written; in demo mode the caller
+// writes the legacy 404.
+func (h *handlers) ledger(c *gin.Context) (ledgerID, outcome string, ok bool) {
+	if h.auth != nil {
+		return h.session(c)
+	}
+	ledgerID, ok = h.identity.LedgerID(c)
+	if !ok {
+		return "", telemetry.OutcomeRejected, false
+	}
+	return ledgerID, "", true
+}
+
+// sameOrigin enforces the trusted origin on a ledger write in auth mode.
+func (h *handlers) sameOrigin(c *gin.Context) bool {
+	if h.origin == nil || h.origin.accepts(c.Request) {
+		return true
+	}
+	h.outcome(c, telemetry.OutcomeRejected)
+	writeError(c, http.StatusForbidden, CodeForbiddenOrigin, MsgForbidden)
+	return false
 }
 
 // command opens the ledger command span before anything is parsed. The name is
@@ -174,10 +220,25 @@ var (
 // NewRouter builds the v1 routes on a bare Gin engine (no default logger).
 // Additional middleware, such as telemetry, is appended by the caller.
 func NewRouter(deps Dependencies) (*gin.Engine, error) {
-	if deps.Service == nil || deps.Identity == nil {
-		return nil, errors.New("httpapi: service and identity are required")
+	if deps.Service == nil {
+		return nil, errors.New("httpapi: service is required")
 	}
-	h := &handlers{service: deps.Service, identity: deps.Identity, tel: deps.Telemetry}
+	if deps.Auth != nil && deps.Identity != nil {
+		// A demo identity next to auth would be a selectable authentication bypass.
+		return nil, errors.New("httpapi: auth and the demo identity cannot both be set")
+	}
+	if deps.Auth == nil && deps.Identity == nil {
+		return nil, errors.New("httpapi: auth or the demo identity is required")
+	}
+	h := &handlers{service: deps.Service, identity: deps.Identity, auth: deps.Auth, authOptions: deps.AuthOptions, tel: deps.Telemetry}
+	if deps.Auth != nil {
+		origin, err := newOriginPolicy(deps.PublicOrigin)
+		if err != nil {
+			return nil, err
+		}
+		h.origin = &origin
+		h.gate = newAuthGate(deps.AuthOptions.Limits, func() time.Time { return h.authOptions.clock()(context.Background()) })
+	}
 	r := gin.New()
 	// Middleware is attached before any route is registered. There is no default
 	// gin.Recovery: the telemetry middleware recovers without dumping request data.
@@ -188,14 +249,23 @@ func NewRouter(deps Dependencies) (*gin.Engine, error) {
 	r.NoMethod(func(c *gin.Context) { writeError(c, http.StatusNotFound, domain.CodeNotFound, domain.MsgNotFound) })
 	r.GET(PathSnapshot, h.snapshot)
 	r.POST(PathCommands, h.command)
+	if h.auth != nil {
+		r.POST(PathRegister, h.register)
+		r.POST(PathLogin, h.login)
+		r.POST(PathLogout, h.logout)
+	}
 	return r, nil
 }
 
 func (h *handlers) snapshot(c *gin.Context) {
 	finish := h.startCommand(c, "snapshot.read")
-	ledgerID, ok := h.identity.LedgerID(c)
+	ledgerID, failed, ok := h.ledger(c)
 	if !ok {
-		h.reject(c, finish, telemetry.OutcomeRejected, http.StatusNotFound, domain.CodeNotFound, domain.MsgNotFound)
+		if h.auth == nil {
+			h.reject(c, finish, failed, http.StatusNotFound, domain.CodeNotFound, domain.MsgNotFound)
+		} else {
+			finish(failed)
+		}
 		return
 	}
 	// The request context (deadline, cancellation, trace span) crosses every adapter.
@@ -244,9 +314,17 @@ func outcomeOfResult(out usecase.Outcome) string {
 
 func (h *handlers) command(c *gin.Context) {
 	finish := h.startCommand(c, "transaction.save")
-	ledgerID, ok := h.identity.LedgerID(c)
+	if !h.sameOrigin(c) {
+		finish(telemetry.OutcomeRejected)
+		return
+	}
+	ledgerID, failed, ok := h.ledger(c)
 	if !ok {
-		h.reject(c, finish, telemetry.OutcomeRejected, http.StatusNotFound, domain.CodeNotFound, domain.MsgNotFound)
+		if h.auth == nil {
+			h.reject(c, finish, failed, http.StatusNotFound, domain.CodeNotFound, domain.MsgNotFound)
+		} else {
+			finish(failed)
+		}
 		return
 	}
 	options, ok := parseDraftHeaders(c)

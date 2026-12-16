@@ -1,19 +1,42 @@
-# Moneko backend — DUC-35 spike
+# Moneko backend — local ledger API
 
-Synthetic, loopback-only PostgreSQL ledger spike. It proves one durable slice of
+The default demo is a synthetic, loopback-only PostgreSQL ledger spike. It proves one durable slice of
 `docs/backend-design.md`: **read snapshot → create one transfer with a fee → read
 it back after an API restart**. It is not a production API.
 
 - **Implemented:** `GET /api/v1/ledger`, `POST /api/v1/ledger/commands` with only
   `transaction.save` for a new `transfer`.
-- **Not implemented:** every other command, edits, deletion, recurrence,
-  budgets, scheduler, authentication, CORS, pagination.
+- **Not implemented:** every other ledger command, edits, deletion, recurrence,
+  budgets, scheduler, CORS, pagination.
 - **No real data.** The only credentials are public synthetic ones for the
   disposable loopback database.
-- **No remote access.** There is no authentication. The server refuses to bind to
+- **No remote access in demo mode.** Demo has no authentication. The server refuses to bind to
   anything but a numeric loopback address, and the demo identity is a constant.
   There is no environment variable, header or flag that selects a principal;
   synthetic principals exist only in test constructors.
+
+### Authenticated local mode (DUC-37)
+
+Use a separate disposable PostgreSQL database, `MONEKO_MODE=auth`, and
+`MONEKO_PUBLIC_ORIGIN` set to the exact HTTPS origin used by the client. The
+application still binds to numeric loopback. Auth mode never seeds the demo
+identity or serves its ledger.
+
+- `POST /api/v1/auth/register` accepts `{"username":"…","password":"…"}` and
+  provisions a private, initially empty ledger. Registering does not sign in.
+- `POST /api/v1/auth/login` accepts the same shape and sets a secure,
+  HttpOnly session cookie. `POST /api/v1/auth/logout` revokes the session.
+- Every authenticated-mode write requires an `Origin` matching the configured
+  HTTPS origin. Ledger reads and writes use the session owner, never a
+  request-supplied ledger ID. The existing web client is not integrated.
+- Signup and login are rate-limited per process and socket peer. The app does
+  not trust forwarded IP headers. Public ingress needs its own abuse controls.
+- The credential adapter uses the existing PostgreSQL pool directly so GORM
+  query logging cannot include password hashes or session digests. Ledger
+  persistence and migrations still use GORM.
+
+Public ingress and the full Compose deployment are follow-up work. Use
+synthetic credentials only. Do not expose the demo API publicly.
 
 ## Pins (exercised by the isolated compatibility check, 2026-12-16)
 
