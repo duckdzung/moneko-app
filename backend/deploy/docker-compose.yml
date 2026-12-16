@@ -1,0 +1,44 @@
+# DUC-35 spike only: disposable synthetic PostgreSQL, bound to loopback.
+# Never use for real data. Start:  docker compose -f deploy/docker-compose.yml -p moneko-duc35 up -d
+# Remove (destroys the disposable volume):
+#   docker compose -f deploy/docker-compose.yml -p moneko-duc35 down -v
+name: moneko-duc35
+
+services:
+  postgres:
+    # Exact manifest digest exercised by the isolated compatibility check (2026-12-16).
+    image: postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
+    environment:
+      # Synthetic, public, non-secret credential for the loopback-only spike database.
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: synth
+      POSTGRES_DB: duc35
+    ports:
+      # Loopback only; no LAN or remote exposure.
+      - "127.0.0.1:15432:5432"
+    volumes:
+      - duc35_pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d duc35"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    restart: unless-stopped
+
+  # Optional local Collector for observability evidence. Not started by default:
+  #   docker compose -f deploy/docker-compose.yml -p moneko-duc35 --profile telemetry up -d
+  # The existing postgres container is not recreated when the profile is added.
+  otel-collector:
+    profiles: ["telemetry"]
+    # Exact manifest digest exercised by the isolated compatibility check (2026-12-16).
+    image: otel/opentelemetry-collector-contrib:0.139.0@sha256:faf125d656fa47cea568b2f3b4494efd2525083bc75c1e96038bc23f05cd68fd
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./otel-collector.yaml:/etc/otelcol/config.yaml:ro
+    ports:
+      # Loopback only; the API exports to MONEKO_OTLP_ENDPOINT=127.0.0.1:14317.
+      - "127.0.0.1:14317:4317"
+    restart: unless-stopped
+
+volumes:
+  duc35_pgdata:
