@@ -1,9 +1,8 @@
-// Command moneko-api is the DUC-35 spike API: synthetic ledger, loopback only.
+// Command moneko-api runs the local ledger API.
 //
-// It has no authentication. The single fixed demo identity is allowed only when
-// the listener is a loopback address; any other bind is refused at startup.
-// There is deliberately no environment variable, header or flag that selects or
-// overrides the identity: principals can only be injected by test constructors.
+// Demo mode uses a fixed synthetic identity. Auth mode resolves the owner from
+// a session, never from a request's choice of ledger. Both listeners remain
+// loopback-only until a separately reviewed ingress is available.
 //
 // Startup is synchronous for configuration, telemetry.Setup (which never dials
 // the Collector), database open, migration and seed. Signal export is optional
@@ -26,6 +25,7 @@ import (
 
 	"github.com/duckdzung/moneko-app/backend/internal/adapters/httpapi"
 	"github.com/duckdzung/moneko-app/backend/internal/adapters/postgres"
+	"github.com/duckdzung/moneko-app/backend/internal/auth"
 	"github.com/duckdzung/moneko-app/backend/internal/ledger/domain"
 	"github.com/duckdzung/moneko-app/backend/internal/ledger/usecase"
 	"github.com/duckdzung/moneko-app/backend/internal/telemetry"
@@ -102,16 +102,20 @@ func loopbackOTLP(value string) (string, *stageError) {
 func run() error {
 	listenAddr := env("MONEKO_LISTEN_ADDR", "127.0.0.1:18080")
 	dsn := os.Getenv("MONEKO_DB_DSN")
+	mode := env("MONEKO_MODE", "demo")
+	origin := os.Getenv("MONEKO_PUBLIC_ORIGIN")
+	if (mode != "demo" && mode != "auth") || (mode == "demo" && origin != "") || (mode == "auth" && origin == "") {
+		return &stageError{stage: "config", hint: "MONEKO_MODE must be demo (without MONEKO_PUBLIC_ORIGIN) or auth (with MONEKO_PUBLIC_ORIGIN)"}
+	}
 	otlpEndpoint, configErr := loopbackOTLP(os.Getenv("MONEKO_OTLP_ENDPOINT"))
 	if configErr != nil {
 		return configErr
 	}
 
-	// Loopback guard: the demo identity is an authentication bypass, so it must
-	// never be reachable from another machine.
-	host, _, err := net.SplitHostPort(listenAddr)
-	if err != nil || net.ParseIP(host) == nil || !net.ParseIP(host).IsLoopback() {
-		return &stageError{stage: "config", hint: "MONEKO_LISTEN_ADDR must be a numeric loopback address such as 127.0.0.1:18080; remote access requires real authentication"}
+	host, port, err := net.SplitHostPort(listenAddr)
+	portNumber, portErr := strconv.Atoi(port)
+	if ip := net.ParseIP(host); err != nil || ip == nil || !ip.IsLoopback() || portErr != nil || portNumber < 1 || portNumber > 65535 {
+		return &stageError{stage: "config", hint: "MONEKO_LISTEN_ADDR must be a numeric loopback host:port such as 127.0.0.1:18080"}
 	}
 	if dsn == "" {
 		return &stageError{stage: "config", hint: "MONEKO_DB_DSN is required"}
@@ -135,7 +139,7 @@ func run() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	log.InfoContext(ctx, "moneko-api starting", "listen", listenAddr, "otlp_export", otlpEndpoint != "")
+	log.InfoContext(ctx, "moneko-api starting", "mode", mode, "listen", listenAddr, "otlp_export", otlpEndpoint != "")
 
 	db, err := postgres.Open(dsn, 8, 2)
 	if err != nil {
@@ -149,14 +153,28 @@ func run() error {
 		_ = sqlDB.Close()
 		return &stageError{stage: "migrate", hint: "schema migration failed; the database was not changed partially", err: err}
 	}
-	ledgerID, err := postgres.EnsureSeeded(ctx, db, demoPrincipal, domain.BusinessDay(time.Now()))
-	if err != nil {
-		_ = sqlDB.Close()
-		return &stageError{stage: "seed", hint: "synthetic seed failed", err: err}
+	clock := func(context.Context) time.Time { return time.Now() }
+	deps := httpapi.Dependencies{
+		Service:   usecase.NewService(postgres.NewStoreWithTelemetry(db, tel), clock),
+		Telemetry: tel,
 	}
-
-	service := usecase.NewService(postgres.NewStoreWithTelemetry(db, tel), func(context.Context) time.Time { return time.Now() })
-	router, err := httpapi.NewRouter(httpapi.Dependencies{Service: service, Identity: DemoIdentity{LedgerIDValue: ledgerID}, Telemetry: tel})
+	if mode == "auth" {
+		deps.Auth, err = auth.New(authStore{postgres.NewAuthStore(db)}, clock, auth.Options{})
+		if err != nil {
+			_ = sqlDB.Close()
+			return &stageError{stage: "auth", hint: "cannot initialize authentication", err: err}
+		}
+		deps.PublicOrigin = origin
+		deps.AuthOptions.Clock = clock
+	} else {
+		ledgerID, seedErr := postgres.EnsureSeeded(ctx, db, demoPrincipal, domain.BusinessDay(clock(ctx)))
+		if seedErr != nil {
+			_ = sqlDB.Close()
+			return &stageError{stage: "seed", hint: "synthetic seed failed", err: seedErr}
+		}
+		deps.Identity = DemoIdentity{LedgerIDValue: ledgerID}
+	}
+	router, err := httpapi.NewRouter(deps)
 	if err != nil {
 		_ = sqlDB.Close()
 		return &stageError{stage: "router", hint: "cannot build the HTTP router", err: err}
