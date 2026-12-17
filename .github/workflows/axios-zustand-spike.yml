@@ -1,0 +1,94 @@
+name: DUC-22 Axios and Zustand compatibility
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/axios-zustand-spike.yml'
+      - 'tests/axios-zustand-spike/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: yarn
+      - name: Install existing frozen baseline
+        run: yarn install --frozen-lockfile --non-interactive --ignore-scripts
+      - name: Resolve exact candidates in disposable checkout
+        id: install
+        run: |
+          mkdir -p axios-zustand-evidence
+          yarn add --exact --ignore-scripts --non-interactive axios@1.22.0 zustand@5.1.0
+          cp package.json yarn.lock axios-zustand-evidence/
+          git diff -- package.json yarn.lock > axios-zustand-evidence/lock.diff
+          node --input-type=module -e 'import fs from "node:fs"; const names=["axios","zustand","react","react-dom","msw","typescript","vite"]; console.log(JSON.stringify(Object.fromEntries(names.map(n=>[n,JSON.parse(fs.readFileSync("node_modules/"+n+"/package.json","utf8"))]).map(([n,p])=>[n,{version:p.version,engines:p.engines,peerDependencies:p.peerDependencies,dependencies:p.dependencies}])),null,2));' | tee axios-zustand-evidence/versions.json
+          yarn install --frozen-lockfile --non-interactive --ignore-scripts
+      - name: Isolated dependency advisory audit
+        run: |
+          mkdir -p /tmp/moneko-axios-zustand-audit
+          cd /tmp/moneko-axios-zustand-audit
+          printf '%s\n' '{"private":true,"dependencies":{"axios":"1.22.0","zustand":"5.1.0","react":"19.0.0"}}' > package.json
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          cp package-lock.json "$GITHUB_WORKSPACE/axios-zustand-evidence/audit-package-lock.json"
+          npm audit --json > "$GITHUB_WORKSPACE/axios-zustand-evidence/audit.json"
+      - name: Overlay candidate implementation in runner only
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        id: overlay
+        run: |
+          cp tests/axios-zustand-spike/client.ts.txt src/api/client.ts
+          cp tests/axios-zustand-spike/ledger-session.ts.txt src/api/ledger-session.ts
+          cp tests/axios-zustand-spike/useLedgerSession.ts.txt src/app/useLedgerSession.ts
+          git diff -- src > axios-zustand-evidence/candidate.diff
+      - name: Existing unit and transport safety regression
+        if: ${{ !cancelled() && steps.overlay.outcome == 'success' }}
+        run: yarn test
+      - name: Build real and explicit mock variants
+        if: ${{ !cancelled() && steps.overlay.outcome == 'success' }}
+        id: build
+        run: |
+          yarn build
+          test ! -e dist/mockServiceWorker.js
+          if grep -rEl 'MOCK_ACTIVATE|INTEGRITY_CHECK_REQUEST' dist/assets; then exit 1; fi
+          mv dist dist-real
+          yarn build:mock
+      - name: Actual MSW Node HTTP integration
+        if: ${{ !cancelled() && steps.overlay.outcome == 'success' }}
+        run: |
+          yarn tsc --skipLibCheck --strict --target ES2020 --module ESNext --moduleResolution bundler --rootDir . --outDir .msw-spike-build tests/msw-spike/main.ts
+          node tests/msw-spike/node-smoke.mjs
+      - name: Build isolated browser MSW fixture
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        id: fixture
+        run: |
+          mkdir -p tests/msw-spike/public
+          cp node_modules/msw/lib/mockServiceWorker.js tests/msw-spike/public/mockServiceWorker.js
+          test "$(sha256sum tests/msw-spike/public/mockServiceWorker.js | cut -d' ' -f1)" = 26171599d94d5445297303f3a1f1cedec26835ea3d0057dcfa92ec520cb35cca
+          yarn vite build tests/msw-spike
+      - name: Install isolated browser tooling
+        if: ${{ !cancelled() && steps.fixture.outcome == 'success' }}
+        id: browser
+        run: |
+          npm install --prefix tests/e2e --no-package-lock --no-audit --no-fund --ignore-scripts
+          cd tests/e2e
+          npx playwright install --with-deps chromium
+      - name: Actual MSW browser HTTP integration
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        run: node tests/msw-spike/browser-smoke.mjs
+      - name: App E2E regression with candidate
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        run: npm --prefix tests/e2e test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: axios-zustand-spike-evidence
+          path: |
+            axios-zustand-evidence/
+            tests/e2e/test-results/
+            tests/e2e/playwright-report/
+          retention-days: 7
