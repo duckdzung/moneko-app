@@ -10,6 +10,11 @@ export class ApiClientError extends Error {
   }
 }
 export type ApiClientOptions = { origin: string; timeoutMs?: number; maxResponseBytes?: number; maxRequestBytes?: number; fetchImpl?: typeof fetch };
+// Credential policy of the final dispatch. Legacy clients omit cookies; an explicit pilot may opt in to same-origin cookies.
+export type ApiCredentials = 'omit' | 'same-origin';
+export type ApiTransportOptions = ApiClientOptions & { credentials?: ApiCredentials };
+// One bounded request. `body` is encoded only after the abort check, exactly as the legacy command path did.
+export type ApiRequestSpec = { method: 'GET' | 'POST'; path: string; body?: () => string | undefined; write?: boolean; statuses?: readonly number[] };
 const statusByCode: Record<ApiError['code'],number> = {INVALID_BODY:400,VALIDATION_FAILED:422,NOT_FOUND:404,CONFLICT:409};
 function originOf(value: string) {
   let url: URL;
@@ -57,22 +62,23 @@ async function readJson(response: Pick<Response,'status'|'headers'|'body'>, limi
     throw fail('INVALID_RESPONSE','Không thể đọc phản hồi JSON từ API.');
   } finally {signal.removeEventListener('abort',cancel);reader.releaseLock();}
 }
-export function createApiClient(options: ApiClientOptions) {
+export function createApiTransport(options: ApiTransportOptions) {
   const origin=originOf(options.origin);
+  const credentials=options.credentials??'omit';
   const timeout=boundedNumber(options.timeoutMs??10000,120000);
   const maxResponse=boundedNumber(options.maxResponseBytes??5*1024*1024,50*1024*1024);
   const maxRequest=boundedNumber(options.maxRequestBytes??256*1024,5*1024*1024);
   const http=axios.create({adapter:'fetch',responseType:'stream',validateStatus:()=>true,withCredentials:false,withXSRFToken:false,
     maxRedirects:0,fetchOptions:{redirect:'error',cache:'no-store',credentials:'omit'},
     transformRequest:[(data:unknown)=>data],transformResponse:[(data:unknown)=>data]});
-  async function request<T>(path: string, command: LedgerCommand|undefined, parse:(body:unknown,status:number)=>T, signal?:AbortSignal):Promise<T>{
-    const write=command!==undefined;
+  async function request<T>(spec: ApiRequestSpec, parse:(body:unknown,status:number)=>T, signal?:AbortSignal):Promise<T>{
+    const write=spec.write??false;
+    const statuses=spec.statuses??(write?[200,400,404,409,422]:[200]);
     if(signal?.aborted)throw new ApiClientError('ABORTED','Đã hủy yêu cầu.');
     let body: string|undefined;
-    if(write) {
-      if(!isLedgerCommand(command))throw new ApiClientError('INVALID_REQUEST','Dữ liệu yêu cầu không hợp lệ.');
-      body=JSON.stringify(command);
-      if(new TextEncoder().encode(body).byteLength>maxRequest)throw new ApiClientError('BODY_LIMIT','Yêu cầu API vượt giới hạn.');
+    if(spec.body) {
+      body=spec.body();
+      if(body!==undefined&&new TextEncoder().encode(body).byteLength>maxRequest)throw new ApiClientError('BODY_LIMIT','Yêu cầu API vượt giới hạn.');
     }
     const controller=new AbortController();
     let timedOut=false,sent=false;
@@ -95,7 +101,9 @@ export function createApiClient(options: ApiClientOptions) {
       const transport:typeof fetch=async(input,init)=>{
         // Axios fetch adapter can override redirect to "manual". Enforce the
         // existing transport policy at the last actual dispatch boundary.
-        const req=new Request(input,{...init,redirect:'error',credentials:'omit',cache:'no-store'});
+        // Same-origin cookies are dispatched only to the verified API origin.
+        const req=new Request(input,{...init,redirect:'error',credentials,cache:'no-store'});
+        if(credentials==='same-origin'&&new URL(req.url).origin!==origin)throw new ApiClientError('CONFIG','Yêu cầu API không cùng nguồn.');
         const result=options.fetchImpl
           ? await options.fetchImpl(req,{signal:req.signal,credentials:req.credentials,redirect:req.redirect,cache:req.cache})
           : await globalThis.fetch(req);
@@ -103,8 +111,8 @@ export function createApiClient(options: ApiClientOptions) {
         return result;
       };
       const result=await http.request<ReadableStream<Uint8Array>|null>({
-        url:origin+path,method:write?'POST':'GET',data:body,
-        headers:{accept:'application/json',...(write?{'content-type':'application/json'}:{})},
+        url:origin+spec.path,method:spec.method,data:body,
+        headers:{accept:'application/json',...(body!==undefined?{'content-type':'application/json'}:{})},
         signal:controller.signal,env:{fetch:transport}
       });
       const headers=new Headers();
@@ -113,7 +121,7 @@ export function createApiClient(options: ApiClientOptions) {
       }
       const response={status:result.status,headers,body:result.data};
       if(controller.signal.aborted){void response.body?.cancel().catch(()=>{});throw cancellationError();}
-      if(response.status!==200&&(!write||![400,404,409,422].includes(response.status))){
+      if(!statuses.includes(response.status)){
         void response.body?.cancel().catch(()=>{});
         throw new ApiClientError('HTTP','Yêu cầu API không thành công.',response.status,write);
       }
@@ -132,15 +140,22 @@ export function createApiClient(options: ApiClientOptions) {
       clearTimeout(timer);signal?.removeEventListener('abort',cancel);
     }
   }
+  return request;
+}
+export function createApiClient(options: ApiClientOptions) {
+  const request=createApiTransport(options);
   return {
     read(signal?:AbortSignal):Promise<LedgerSnapshot>{
-      return request(API_PATHS.snapshot,undefined,(data,status)=>{
+      return request({method:'GET',path:API_PATHS.snapshot},(data,status)=>{
         if(!isLedgerSnapshot(data))throw new ApiClientError('INVALID_RESPONSE','Dữ liệu sổ giao dịch không hợp lệ.',status);
         return data;
       },signal);
     },
     execute(command:LedgerCommand,signal?:AbortSignal):Promise<CommandResult>{
-      return request(API_PATHS.commands,command,(data,status)=>{
+      return request({method:'POST',path:API_PATHS.commands,write:true,body:()=>{
+        if(!isLedgerCommand(command))throw new ApiClientError('INVALID_REQUEST','Dữ liệu yêu cầu không hợp lệ.');
+        return JSON.stringify(command);
+      }},(data,status)=>{
         if(!isCommandResult(data)||status!==(data.ok?200:statusByCode[data.error.code]))throw new ApiClientError('INVALID_RESPONSE','Kết quả yêu cầu không hợp lệ.',status,true);
         return data;
       },signal);

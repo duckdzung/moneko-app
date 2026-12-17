@@ -2,7 +2,7 @@ import { createApiClient } from '@/api/client';
 import { createHttpLedgerSession } from '@/api/ledger-session';
 import type { LedgerRuntime } from './ledger-runtime';
 
-async function disablePreviousMockWorker(){
+export async function disablePreviousMockWorker(){
   if(!('serviceWorker' in navigator))return;
   const script=new URL('/mockServiceWorker.js',location.origin).href;
   const registrations=await navigator.serviceWorker.getRegistrations();

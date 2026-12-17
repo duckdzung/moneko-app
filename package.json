@@ -9,7 +9,7 @@
     "build:mock": "tsc -b && vite build --mode prototype",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "test": "tsc --target ES2020 --module ES2020 --moduleResolution bundler --skipLibCheck --strict --rootDir src --outDir .test-build src/components/accounts/account-utils.ts src/components/categories/category-utils.ts src/components/transactions/transaction-utils.ts src/components/recurring/recurring-utils.ts src/shared/business/discard.ts src/mocks/ledger-store.ts src/api/client.ts src/api/ledger-session.ts src/domain/budget.ts src/domain/budget-lifecycle.ts src/domain/reports.ts && node --test tests/*.test.mjs",
+    "test": "tsc --target ES2020 --module ES2020 --moduleResolution bundler --skipLibCheck --strict --rootDir src --outDir .test-build src/components/accounts/account-utils.ts src/components/categories/category-utils.ts src/components/transactions/transaction-utils.ts src/components/recurring/recurring-utils.ts src/shared/business/discard.ts src/mocks/ledger-store.ts src/api/client.ts src/api/pilot-auth.ts src/api/ledger-session.ts src/domain/budget.ts src/domain/budget-lifecycle.ts src/domain/reports.ts && node --test tests/*.test.mjs",
     "preview": "vite preview",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

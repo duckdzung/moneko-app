@@ -72,4 +72,15 @@ function boot() {
     ));
 }
 
-boot();
+if (import.meta.env.MODE === 'authenticated-pilot') {
+  void import('./app/authenticated-pilot-runtime')
+    .then(({ mountAuthenticatedPilot }) => mountAuthenticatedPilot(root, startupLocale))
+    .catch(() => root.render(
+      <main className={productSurfaceClass} lang={startupLocale}>
+        <h1>{startupCopy.failureTitle}</h1>
+        <p role="alert">{startupCopy.failureDescription}</p>
+      </main>,
+    ));
+} else {
+  boot();
+}

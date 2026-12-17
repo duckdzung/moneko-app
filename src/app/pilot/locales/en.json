@@ -1,0 +1,78 @@
+{
+  "pilot": {
+    "badge": "Pilot · view only"
+  },
+  "common": {
+    "logout": "Sign out",
+    "busy": "Working…",
+    "language": "Tiếng Việt"
+  },
+  "loading": {
+    "title": "Opening your ledger…",
+    "description": "Just a moment."
+  },
+  "unavailable": {
+    "title": "Could not reach the pilot server",
+    "description": "Your ledger is not shown. Check your connection and try again; Moneko will not switch to sample data on its own.",
+    "retry": "Try again"
+  },
+  "logoutUnconfirmed": {
+    "title": "Sign-out could not be confirmed",
+    "description": "Your ledger is hidden, but the server did not answer. You may still be signed in, so try signing out again before leaving this device.",
+    "retry": "Try signing out again"
+  },
+  "auth": {
+    "modeLabel": "What would you like to do?",
+    "toLogin": "I already have an account",
+    "toRegister": "Create a new account",
+    "login": {
+      "title": "Sign in to Moneko",
+      "description": "Enter your username and password to open your private ledger."
+    },
+    "register": {
+      "title": "Create a Moneko account",
+      "description": "Choose a username and password. Then sign in to open your ledger."
+    },
+    "username": "Username",
+    "password": "Password",
+    "submitLogin": "Sign in",
+    "submitRegister": "Sign up",
+    "requiredUsername": "Enter your username.",
+    "requiredPassword": "Enter your password.",
+    "note": "This pilot only lets you view your ledger. Adding or editing transactions is not available yet."
+  },
+  "messages": {
+    "REGISTERED": "Your account is ready. Sign in to open your ledger.",
+    "REGISTER_UNCONFIRMED": "Registration could not be confirmed. Try signing in with the username you just chose; if that does not work, register again.",
+    "SESSION_EXPIRED": "Your session has expired. Please sign in again.",
+    "AUTH_UNCONFIRMED": "Your session could not be confirmed. Please sign in again.",
+    "INVALID_CREDENTIALS": "The username or password is incorrect.",
+    "USERNAME_TAKEN": "That username is already in use. Choose another one.",
+    "VALIDATION_FAILED": "Some details are not valid. Check them and try again.",
+    "RATE_LIMITED": "Too many attempts. Wait a moment and try again.",
+    "BUSY": "The server is busy. Please try again shortly.",
+    "UNAVAILABLE": "Could not reach the pilot server. Please try again.",
+    "UNKNOWN": "This could not be completed. Please try again."
+  },
+  "ledger": {
+    "title": "Your ledger",
+    "businessDay": "Business day: {date}",
+    "emptyTitle": "Your ledger is empty",
+    "emptyDescription": "This account has no data yet. The pilot is view only, so you cannot add transactions here yet.",
+    "totalBalance": "Total balance",
+    "accountSummary": {
+      "one": "{count} account · Current balance",
+      "other": "{count} accounts · Current balance"
+    },
+    "income": "Income",
+    "expense": "Spending",
+    "accounts": "Accounts",
+    "noAccounts": "No active accounts.",
+    "archived": "Archived",
+    "recent": "Recent transactions",
+    "recentHint": "The latest {count} transactions",
+    "noTransactions": "No transactions yet.",
+    "transfer": "Transfer",
+    "adjustment": "Adjustment"
+  }
+}

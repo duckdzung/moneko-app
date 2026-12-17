@@ -1,0 +1,78 @@
+{
+  "pilot": {
+    "badge": "Bản thử · chỉ xem"
+  },
+  "common": {
+    "logout": "Đăng xuất",
+    "busy": "Đang xử lý…",
+    "language": "English"
+  },
+  "loading": {
+    "title": "Đang mở sổ của bạn…",
+    "description": "Một chút nhé."
+  },
+  "unavailable": {
+    "title": "Không thể kết nối tới máy chủ thử nghiệm",
+    "description": "Sổ của bạn chưa được hiển thị. Kiểm tra kết nối rồi thử lại; Moneko không tự chuyển sang dữ liệu mẫu.",
+    "retry": "Thử lại"
+  },
+  "logoutUnconfirmed": {
+    "title": "Chưa xác nhận được việc đăng xuất",
+    "description": "Sổ đã được ẩn nhưng máy chủ chưa trả lời. Trình duyệt của bạn có thể vẫn còn đăng nhập, hãy thử đăng xuất lại trước khi rời khỏi thiết bị này.",
+    "retry": "Thử đăng xuất lại"
+  },
+  "auth": {
+    "modeLabel": "Bạn muốn làm gì?",
+    "toLogin": "Tôi đã có tài khoản",
+    "toRegister": "Tạo tài khoản mới",
+    "login": {
+      "title": "Đăng nhập vào Moneko",
+      "description": "Nhập tên đăng nhập và mật khẩu để mở sổ riêng của bạn."
+    },
+    "register": {
+      "title": "Tạo tài khoản Moneko",
+      "description": "Chọn tên đăng nhập và mật khẩu. Sau đó bạn đăng nhập để mở sổ."
+    },
+    "username": "Tên đăng nhập",
+    "password": "Mật khẩu",
+    "submitLogin": "Đăng nhập",
+    "submitRegister": "Đăng ký",
+    "requiredUsername": "Vui lòng nhập tên đăng nhập.",
+    "requiredPassword": "Vui lòng nhập mật khẩu.",
+    "note": "Bản thử chỉ cho xem sổ, chưa thể thêm hay sửa giao dịch."
+  },
+  "messages": {
+    "REGISTERED": "Đăng ký thành công. Hãy đăng nhập để mở sổ của bạn.",
+    "REGISTER_UNCONFIRMED": "Chưa xác nhận được việc đăng ký. Hãy thử đăng nhập với tên đăng nhập bạn vừa chọn; nếu không được rồi hãy đăng ký lại.",
+    "SESSION_EXPIRED": "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.",
+    "AUTH_UNCONFIRMED": "Chưa xác nhận được phiên đăng nhập. Hãy đăng nhập lại.",
+    "INVALID_CREDENTIALS": "Tên đăng nhập hoặc mật khẩu không đúng.",
+    "USERNAME_TAKEN": "Tên đăng nhập này đã được sử dụng.",
+    "VALIDATION_FAILED": "Thông tin chưa hợp lệ. Hãy kiểm tra rồi thử lại.",
+    "RATE_LIMITED": "Thử quá nhiều lần. Đợi một chút rồi thử lại.",
+    "BUSY": "Máy chủ đang bận. Hãy thử lại sau một lát.",
+    "UNAVAILABLE": "Không thể kết nối tới máy chủ thử nghiệm. Hãy thử lại.",
+    "UNKNOWN": "Không thể hoàn tất. Hãy thử lại."
+  },
+  "ledger": {
+    "title": "Sổ của bạn",
+    "businessDay": "Ngày ghi sổ: {date}",
+    "emptyTitle": "Sổ của bạn đang trống",
+    "emptyDescription": "Tài khoản này chưa có dữ liệu. Bản thử chỉ cho xem nên bạn chưa thể thêm giao dịch ở đây.",
+    "totalBalance": "Tổng số dư",
+    "accountSummary": {
+      "one": "{count} tài khoản · Số dư hiện tại",
+      "other": "{count} tài khoản · Số dư hiện tại"
+    },
+    "income": "Thu nhập",
+    "expense": "Chi tiêu",
+    "accounts": "Tài khoản",
+    "noAccounts": "Chưa có tài khoản hoạt động.",
+    "archived": "Đã lưu trữ",
+    "recent": "Giao dịch gần đây",
+    "recentHint": "{count} giao dịch mới nhất",
+    "noTransactions": "Chưa có giao dịch.",
+    "transfer": "Chuyển khoản",
+    "adjustment": "Điều chỉnh"
+  }
+}
