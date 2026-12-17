@@ -47,9 +47,14 @@ export function TransactionForm({
   const groupSeparator = locale === 'en' ? ',' : '.';
   const accountPickerCopy = { placeholder: copy.accountPlaceholder, emptyLabel: copy.noSuitableAccount };
   const quickDates = [[0, copy.today], [-1, copy.yesterday]] as const;
+  const actions = <>
+    {error && <Alert>{transactionErrorMessage(locale, error)}</Alert>}
+    <Button variant="primary" type="submit" loading={saving}>{saving ? copy.saving : copy.save}</Button>
+  </>;
+  const compactActions = formMode === 'create' ? actions : undefined;
 
   return (
-    <DialogSurface kind="form" lang={locale} aria-labelledby="mk-title" onDismiss={close} onSubmit={save} manageFocus={false} busy={saving}>
+    <DialogSurface kind="form" lang={locale} aria-labelledby="mk-title" onDismiss={close} onSubmit={save} manageFocus={false} busy={saving} compactActions={compactActions}>
       <div className="mk-section">
         <h2 id="mk-title">{copy.titles[formMode]}</h2>
         <IconButton ref={transactionClose} aria-label={copy.close} onClick={close}><X aria-hidden /></IconButton>
@@ -142,8 +147,7 @@ export function TransactionForm({
         })}
       </div>
       <label>{copy.note}<Textarea value={note} onChange={event => setNote(event.target.value)} rows={2} /></label>
-      {error && <Alert>{transactionErrorMessage(locale, error)}</Alert>}
-      <Button variant="primary" type="submit" loading={saving}>{saving ? copy.saving : copy.save}</Button>
+      {!compactActions && actions}
     </DialogSurface>
   );
 }

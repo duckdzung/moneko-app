@@ -41,8 +41,20 @@ test('DUC-16: scoped category layout, focus, motion and short viewport overlay',
   const bounds = await dialog.boundingBox();
   expect(bounds.width).toBeLessThanOrEqual(390);
   expect(bounds.height).toBeLessThanOrEqual(480);
-  expect(await dialog.evaluate(e => getComputedStyle(e).overflowY)).toBe('auto');
-  expect(await dialog.locator('input[aria-label="Số tiền"]').evaluate(e => parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(16);
+  const amount = dialog.getByRole('textbox', { name: 'Số tiền' });
+  const save = dialog.getByRole('button', { name: 'Lưu giao dịch', exact: true });
+  const saveButton = await save.elementHandle();
+  expect(await amount.evaluate((input, submit) => {
+    for (let ancestor = input.parentElement; ancestor; ancestor = ancestor.parentElement) {
+      if (ancestor.getAttribute('role') === 'dialog') return false;
+      if (getComputedStyle(ancestor).overflowY === 'auto' && ancestor.scrollHeight > ancestor.clientHeight) {
+        return !ancestor.contains(submit);
+      }
+    }
+    return false;
+  }, saveButton)).toBe(true);
+  await expect(save).toBeInViewport({ ratio: 1 });
+  expect(await amount.evaluate(e => parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(16);
   expect(await page.evaluate(() => Number(getComputedStyle(document.querySelector('.mk-overlay')).zIndex) > Number(getComputedStyle(document.querySelector('.mk-bottom')).zIndex))).toBe(true);
   await dialog.getByRole('button', { name: 'Đóng', exact: true }).click();
   await expect(dialog).toHaveCount(0);
