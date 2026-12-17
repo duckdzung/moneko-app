@@ -1,8 +1,9 @@
 // Command moneko-api runs the local ledger API.
 //
 // Demo mode uses a fixed synthetic identity. Auth mode resolves the owner from
-// a session, never from a request's choice of ledger. Both listeners remain
-// loopback-only until a separately reviewed ingress is available.
+// a session, never from a request's choice of ledger. The listener stays on
+// numeric loopback unless MONEKO_RUNTIME=container opts in explicitly; see
+// config.go. That runtime requires auth mode and never serves the demo.
 //
 // Startup is synchronous for configuration, telemetry.Setup (which never dials
 // the Collector), database open, migration and seed. Signal export is optional
@@ -15,11 +16,9 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"os/signal"
-	"strconv"
 	"syscall"
 	"time"
 
@@ -76,50 +75,13 @@ func main() {
 	}
 }
 
-func env(name, fallback string) string {
-	if v := os.Getenv(name); v != "" {
-		return v
-	}
-	return fallback
-}
-
-// loopbackOTLP validates MONEKO_OTLP_ENDPOINT: optional numeric-loopback
-// host:port. A hostname (even "localhost") or any other address is rejected, so
-// telemetry can only be exported insecurely to a Collector on this machine.
-func loopbackOTLP(value string) (string, *stageError) {
-	if value == "" {
-		return "", nil
-	}
-	host, port, err := net.SplitHostPort(value)
-	n, errPort := strconv.Atoi(port)
-	ip := net.ParseIP(host)
-	if err != nil || errPort != nil || ip == nil || !ip.IsLoopback() || n < 1 || n > 65535 {
-		return "", &stageError{stage: "config", hint: "MONEKO_OTLP_ENDPOINT must be a numeric loopback host:port such as 127.0.0.1:14317, or unset to disable export"}
-	}
-	return value, nil
-}
-
 func run() error {
-	listenAddr := env("MONEKO_LISTEN_ADDR", "127.0.0.1:18080")
-	dsn := os.Getenv("MONEKO_DB_DSN")
-	mode := env("MONEKO_MODE", "demo")
-	origin := os.Getenv("MONEKO_PUBLIC_ORIGIN")
-	if (mode != "demo" && mode != "auth") || (mode == "demo" && origin != "") || (mode == "auth" && origin == "") {
-		return &stageError{stage: "config", hint: "MONEKO_MODE must be demo (without MONEKO_PUBLIC_ORIGIN) or auth (with MONEKO_PUBLIC_ORIGIN)"}
+	cfg, err := loadConfig(os.Getenv)
+	if err != nil {
+		return err
 	}
-	otlpEndpoint, configErr := loopbackOTLP(os.Getenv("MONEKO_OTLP_ENDPOINT"))
-	if configErr != nil {
-		return configErr
-	}
-
-	host, port, err := net.SplitHostPort(listenAddr)
-	portNumber, portErr := strconv.Atoi(port)
-	if ip := net.ParseIP(host); err != nil || ip == nil || !ip.IsLoopback() || portErr != nil || portNumber < 1 || portNumber > 65535 {
-		return &stageError{stage: "config", hint: "MONEKO_LISTEN_ADDR must be a numeric loopback host:port such as 127.0.0.1:18080"}
-	}
-	if dsn == "" {
-		return &stageError{stage: "config", hint: "MONEKO_DB_DSN is required"}
-	}
+	listenAddr, dsn, mode, origin := cfg.ListenAddr, cfg.DBDSN, cfg.Mode, cfg.PublicOrigin
+	otlpEndpoint := cfg.OTLPEndpoint
 
 	// Telemetry is always set up, with or without export, so every application
 	// log line is JSON and trace correlated. Setup never contacts the Collector.
@@ -139,7 +101,7 @@ func run() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	log.InfoContext(ctx, "moneko-api starting", "mode", mode, "listen", listenAddr, "otlp_export", otlpEndpoint != "")
+	log.InfoContext(ctx, "moneko-api starting", "mode", mode, "runtime", string(cfg.Runtime), "listen", listenAddr, "otlp_export", otlpEndpoint != "")
 
 	db, err := postgres.Open(dsn, 8, 2)
 	if err != nil {
@@ -211,7 +173,7 @@ func run() error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	serveFailure := func(err error) *stageError {
-		return &stageError{stage: "serve", hint: "HTTP server stopped; check that the loopback port is free", err: err}
+		return &stageError{stage: "serve", hint: "HTTP server stopped; check that the listen address and port are available", err: err}
 	}
 	select {
 	case err := <-serveErr:

@@ -1,0 +1,91 @@
+# Isolated synthetic-only API. This file does not enable a public route.
+name: moneko-pilot
+
+services:
+  postgres:
+    image: postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
+    environment:
+      POSTGRES_DB: moneko
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+    networks: [storage]
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "moneko"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    restart: unless-stopped
+
+  collector:
+    image: otel/opentelemetry-collector:0.167.0@sha256:5aa3a4501ec3748a48ec7bc1558ce8803d8250f3f859cd8fbc789f3f771dac83
+    command: ["--config=/etc/otelcol/pilot.yaml"]
+    volumes:
+      - ./pilot-collector.yaml:/etc/otelcol/pilot.yaml:ro
+    networks: [telemetry]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/pilot.Dockerfile
+      args:
+        GO_BUILDER: ${MONEKO_PILOT_GO_BUILDER:?set an approved pinned builder}
+        API_RUNTIME: ${MONEKO_PILOT_API_RUNTIME:?set an approved pinned runtime}
+    environment:
+      MONEKO_RUNTIME: container
+      MONEKO_MODE: auth
+      MONEKO_PUBLIC_ORIGIN: ${MONEKO_PILOT_HTTPS_ORIGIN:?set the exact HTTPS origin}
+      MONEKO_LISTEN_ADDR: 0.0.0.0:18080
+      MONEKO_DB_DSN_FILE: /run/secrets/pilot_db_dsn
+      MONEKO_OTLP_ENDPOINT: collector:4317
+    secrets: [pilot_db_dsn]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      collector:
+        condition: service_started
+    networks: [edge, storage, telemetry]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  ingress:
+    image: ${MONEKO_PILOT_INGRESS_IMAGE:?set an approved pinned ingress}
+    entrypoint: ["nginx", "-g", "daemon off;", "-c", "/etc/nginx/pilot.conf"]
+    user: "101:101"
+    volumes:
+      - ./pilot-nginx.conf:/etc/nginx/pilot.conf:ro
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m,mode=0700,uid=101,gid=101
+    networks: [edge, egress]
+    ports:
+      - "127.0.0.1:${MONEKO_PILOT_LOCAL_PORT:-18092}:8080"
+    depends_on: [api]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+networks:
+  edge:
+    internal: true
+  storage:
+    internal: true
+  telemetry:
+    internal: true
+  egress:
+
+volumes:
+  pgdata:
+
+secrets:
+  db_password:
+    file: ${MONEKO_PILOT_DB_PASSWORD_FILE:?set a file outside the repository}
+  pilot_db_dsn:
+    file: ${MONEKO_PILOT_DB_DSN_FILE:?set a file outside the repository}

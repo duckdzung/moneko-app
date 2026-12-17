@@ -111,6 +111,16 @@ type originPolicy struct{ canonical string }
 
 // newOriginPolicy validates the configured public origin: an absolute HTTPS
 // origin with a host and nothing else (no userinfo, path, query or fragment).
+// ValidatePublicOrigin reports whether the configured public origin is one
+// this adapter accepts: an absolute HTTPS origin with a host and nothing else
+// (no userinfo, path, query or fragment). It is the same rule NewRouter
+// applies, exported so startup wiring can reject the value before any
+// database is opened.
+func ValidatePublicOrigin(configured string) bool {
+	_, err := newOriginPolicy(configured)
+	return err == nil
+}
+
 func newOriginPolicy(configured string) (originPolicy, error) {
 	canonical, ok := canonicalOrigin(strings.TrimSuffix(configured, "/"))
 	if !ok {
@@ -238,7 +248,10 @@ func decodeCredentials(c *gin.Context) (username, password string, ok bool) {
 		return "", "", false
 	}
 	var in credentialsShape
-	if !decodeStrict(c, &in) || in.Username == nil || in.Password == nil {
+	if !decodeStrict(c, &in) {
+		return "", "", false
+	}
+	if in.Username == nil || in.Password == nil {
 		writeError(c, http.StatusBadRequest, domain.CodeInvalidBody, domain.MsgInvalidBody)
 		return "", "", false
 	}
