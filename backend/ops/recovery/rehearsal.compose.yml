@@ -1,0 +1,23 @@
+# DUC-38 recovery rehearsal only. Synthetic data, no published ports, no real project.
+# Used twice under two different project names (source and fresh target), see README.md.
+# Nothing here removes a volume; cleanup is an explicit, separate command in the runbook.
+services:
+  postgres:
+    # Exact manifest digest exercised by the isolated compatibility check (2026-12-16).
+    image: postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
+    environment:
+      # Synthetic, public, non-secret credential. Backup and restore use the local
+      # socket inside the container, so no password is passed or printed.
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: synth
+      POSTGRES_DB: moneko
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d moneko"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+volumes:
+  pgdata:

@@ -35,8 +35,9 @@ identity or serves its ledger.
   query logging cannot include password hashes or session digests. Ledger
   persistence and migrations still use GORM.
 
-Public ingress and the full Compose deployment are follow-up work. Use
-synthetic credentials only. Do not expose the demo API publicly.
+For the auth-only stack, see the [local Compose pilot](deploy/pilot.md).
+Public ingress remains disabled pending image review. Use synthetic
+credentials only. Do not expose the demo API publicly.
 
 ## Pins (exercised by the isolated compatibility check, 2026-12-16)
 
@@ -47,11 +48,11 @@ synthetic credentials only. Do not expose the demo API publicly.
 | GORM / PostgreSQL driver / pgx | `v1.31.2` / `v1.6.3` / `v5.10.0` |
 | OpenTelemetry Go SDK, exporters, `otel/metric`, `otel/trace` | `v1.48.0` (direct pins in `go.mod`; implementation in `internal/telemetry`) |
 | PostgreSQL image | `postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d` |
-| Collector Contrib image | `otel/opentelemetry-collector-contrib:0.139.0@sha256:faf125d656fa47cea568b2f3b4494efd2525083bc75c1e96038bc23f05cd68fd` (telemetry lane) |
+| Collector Contrib image | `otel/opentelemetry-collector-contrib:0.139.0@sha256:faf125d656fa47cea568b2f3b4494efd2525083bc75c1e96038bc23f05cd68fd` (standalone demo only; the Compose pilot uses Collector core) |
 
-The resolved module versions match the compatibility smoke except for the
-approved indirect patch `quic-go v0.59.0` → `v0.59.1` for
-[GO-2026-5676](https://pkg.go.dev/vuln/GO-2026-5676).
+Approved security updates since the original smoke include `quic-go v0.59.1`
+for [GO-2026-5676](https://pkg.go.dev/vuln/GO-2026-5676) and `x/net v0.64.0`
+with its required `x/crypto v0.60.0`.
 
 ## Layout (Clean Architecture, dependency rule only)
 
