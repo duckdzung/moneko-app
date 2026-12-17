@@ -1,0 +1,96 @@
+name: DUC-22 stack compatibility spike
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/stack-spike.yml'
+      - 'tests/stack-spike/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: yarn
+      - name: Audit exact isolated candidates before activation
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/stack-evidence" /tmp/moneko-stack-audit
+          cd /tmp/moneko-stack-audit
+          printf '%s\n' '{"private":true,"dependencies":{"axios":"1.22.0","zustand":"5.0.3","zod":"4.6.7"}}' > package.json
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund --legacy-peer-deps
+          cp package-lock.json "$GITHUB_WORKSPACE/stack-evidence/audit-package-lock.json"
+          npm audit --json --legacy-peer-deps > "$GITHUB_WORKSPACE/stack-evidence/audit.json"
+          cat "$GITHUB_WORKSPACE/stack-evidence/audit.json"
+      - name: Resolve candidate app lock in disposable runner
+        run: |
+          yarn install --frozen-lockfile --non-interactive
+          yarn add --exact --ignore-scripts --non-interactive axios@1.22.0 zustand@5.0.3 zod@4.6.7
+          cp package.json yarn.lock stack-evidence/
+          git diff -- package.json yarn.lock > stack-evidence/dependency.diff
+          node --input-type=module -e 'import fs from "node:fs";const expected={axios:"1.22.0",zustand:"5.0.3",zod:"4.6.7",react:"19.0.0",vite:"6.2.0",typescript:"5.7.3",msw:"2.15.0"};const found=Object.fromEntries(Object.keys(expected).map(k=>[k,JSON.parse(fs.readFileSync("node_modules/"+k+"/package.json","utf8")).version]));console.log(JSON.stringify({node:process.version,found},null,2));for(const k of Object.keys(expected))if(expected[k]!==found[k])process.exitCode=1' > stack-evidence/versions.json
+          cat stack-evidence/versions.json
+      - name: Overlay actual candidate source in disposable runner
+        run: |
+          cp tests/stack-spike/candidate/client.ts.txt src/api/client.ts
+          cp tests/stack-spike/candidate/ledger-session.ts.txt src/api/ledger-session.ts
+          cp tests/stack-spike/candidate/useLedgerSession.ts.txt src/app/useLedgerSession.ts
+          cp tests/stack-spike/candidate/validation.ts.txt src/api/validation.ts
+          cp tests/stack-spike/candidate/stack.test.mjs.txt tests/stack-candidate.test.mjs
+          git diff -- src > stack-evidence/candidate.diff
+      - name: Existing unit and additional safety regressions
+        run: yarn test
+      - name: Compile fixture with locked TypeScript
+        id: compile
+        run: yarn tsc --skipLibCheck --strict --target ES2020 --module ESNext --moduleResolution bundler --rootDir . --outDir .stack-spike-build tests/stack-spike/main.ts
+      - name: Actual Node HTTP and state/schema checks
+        run: node tests/stack-spike/node.mjs
+      - name: Build actual default and mock product variants
+        id: product-build
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        run: |
+          yarn build
+          test ! -e dist/mockServiceWorker.js
+          if grep -rEl 'MOCK_ACTIVATE|INTEGRITY_CHECK_REQUEST' dist/assets; then exit 1; fi
+          mv dist dist-real
+          yarn build:mock
+          yarn lint
+          yarn lint:css
+      - name: Build browser fixture
+        id: browser-build
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        run: |
+          mkdir -p tests/stack-spike/public
+          cp node_modules/msw/lib/mockServiceWorker.js tests/stack-spike/public/
+          test "$(sha256sum tests/stack-spike/public/mockServiceWorker.js | cut -d' ' -f1)" = 26171599d94d5445297303f3a1f1cedec26835ea3d0057dcfa92ec520cb35cca
+          yarn vite build tests/stack-spike
+      - name: Install isolated Playwright
+        id: playwright
+        if: ${{ !cancelled() && steps.browser-build.outcome == 'success' }}
+        run: npm install --prefix tests/e2e --no-package-lock --no-audit --no-fund
+      - name: Install Chromium
+        id: chromium
+        if: ${{ !cancelled() && steps.playwright.outcome == 'success' }}
+        working-directory: tests/e2e
+        run: npx playwright install --with-deps chromium
+      - name: Actual Chromium HTTP and state/schema checks
+        if: ${{ !cancelled() && steps.chromium.outcome == 'success' }}
+        run: node tests/stack-spike/browser.mjs
+      - name: App E2E regression with actual candidate
+        if: ${{ !cancelled() && steps.chromium.outcome == 'success' && steps.product-build.outcome == 'success' }}
+        run: npm --prefix tests/e2e test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stack-spike-evidence
+          path: |
+            stack-evidence/
+            tests/e2e/test-results/
+            tests/e2e/playwright-report/
+          if-no-files-found: error
+          retention-days: 7
