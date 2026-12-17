@@ -28,9 +28,9 @@ jobs:
       - name: Verify adopted exact router and toolchain
         run: |
           mkdir -p router-evidence
-          node --input-type=module -e 'import fs from "node:fs"; const read=n=>JSON.parse(fs.readFileSync("node_modules/"+n+"/package.json","utf8")); const r=read("react-router"); console.log(JSON.stringify({node:process.version,router:r.version,peerDependencies:r.peerDependencies,dependencies:r.dependencies,engines:r.engines,react:read("react").version,reactDom:read("react-dom").version,vite:read("vite").version,typescript:read("typescript").version},null,2)); if(r.version!=="7.18.7"||read("react").version!=="19.0.0"||read("react-dom").version!=="19.0.0"||read("vite").version!=="6.4.5"||read("typescript").version!=="5.7.3") process.exit(1)' | tee router-evidence/versions.json
+          node --input-type=module -e 'import fs from "node:fs"; const read=n=>JSON.parse(fs.readFileSync("node_modules/"+n+"/package.json","utf8")); const r=read("react-router"); console.log(JSON.stringify({node:process.version,router:r.version,peerDependencies:r.peerDependencies,dependencies:r.dependencies,engines:r.engines,react:read("react").version,reactDom:read("react-dom").version,vite:read("vite").version,typescript:read("typescript").version},null,2)); if(r.version!=="7.18.7"||read("react").version!=="19.0.0"||read("react-dom").version!=="19.0.0"||read("vite").version!=="6.4.6"||read("typescript").version!=="5.7.3") process.exit(1)' | tee router-evidence/versions.json
           cp package.json yarn.lock router-evidence/
-          test "$(git hash-object yarn.lock)" = 82942896b7955c8fe6abd197700a79f6d902a3ac
+          test "$(git hash-object yarn.lock)" = ae8c86959a6a7948aeda3aaa522338aa95739987
           git diff --exit-code -- package.json yarn.lock
       - name: Audit isolated router runtime graph
         run: |
