@@ -1,12 +1,12 @@
 import { useEffect, useRef } from 'react';
-import type { FormEventHandler, KeyboardEvent, ReactNode, RefObject } from 'react';
+import type { FormEventHandler, KeyboardEvent, ReactElement, ReactNode, RefObject } from 'react';
 import { dialogTabStops, lockModalBodyScroll, trapDialogTab } from './modal-focus';
 import styles from './DialogSurface.module.css';
 
 type AccessibleName = { 'aria-label': string; 'aria-labelledby'?: never } |
   { 'aria-labelledby': string; 'aria-label'?: never };
-type Surface = { kind: 'form'; onSubmit: FormEventHandler<HTMLFormElement> } |
-  { kind?: 'section'; onSubmit?: never };
+type Surface = { kind: 'form'; onSubmit: FormEventHandler<HTMLFormElement>; compactActions?: ReactElement } |
+  { kind?: 'section'; onSubmit?: never; compactActions?: never };
 export type DialogSurfaceProps = AccessibleName & Surface & {
   children: ReactNode;
   className?: string;
@@ -43,7 +43,7 @@ export function DialogSurface(props: DialogSurfaceProps) {
     } else trapDialogTab(event);
   };
   const surfaceProps = {
-    className: [styles.surface, 'mk-dialog', className].filter(Boolean).join(' '),
+    className: [styles.surface, 'mk-dialog', props.compactActions && styles.splitSurface, className].filter(Boolean).join(' '),
     role: 'dialog',
     lang: props.lang,
     'aria-modal': true as const,
@@ -58,7 +58,12 @@ export function DialogSurface(props: DialogSurfaceProps) {
     if (!props.busy && event.target === event.currentTarget) onDismiss();
   }}>
     {props.kind === 'form'
-      ? <form {...surfaceProps} ref={formRef} onSubmit={props.onSubmit}>{children}</form>
+      ? <form {...surfaceProps} ref={formRef} onSubmit={props.onSubmit}>
+          {props.compactActions ? <>
+            <div className={styles.scrollBody}>{children}</div>
+            <div className={styles.actionRow}>{props.compactActions}</div>
+          </> : children}
+        </form>
       : <section {...surfaceProps} ref={sectionRef}>{children}</section>}
   </div>;
 }

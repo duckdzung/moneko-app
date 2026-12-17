@@ -1,4 +1,4 @@
-/* One responsive surface, no extra wrapper or portal during migration. */
+/* One responsive surface, with an optional separate action row for compact forms. */
 @layer components {
   .overlay {
     position: fixed;
@@ -20,6 +20,11 @@
     display: grid;
     gap: var(--mk-space-12);
   }
+  .scrollBody,
+  .actionRow {
+    /* Leave the desktop form's controls in the original surface grid. */
+    display: contents;
+  }
   @media (max-width: 1023px) {
     .overlay {
       align-items: flex-end;
@@ -31,5 +36,33 @@
       border-radius: var(--mk-radius-dialog) var(--mk-radius-dialog) 0 0;
       padding: var(--mk-space-24) var(--mk-space-16) calc(var(--mk-space-24) + var(--mk-safe-area-bottom));
     }
+    .scrollBody {
+      display: grid;
+      align-content: start;
+      gap: var(--mk-space-12);
+      min-width: 0;
+      min-height: 0;
+      overflow: auto;
+      overscroll-behavior: contain;
+      scroll-padding-block: var(--mk-space-8);
+      padding: var(--mk-space-24) var(--mk-space-16) var(--mk-space-8);
+    }
+    .actionRow {
+      display: grid;
+      gap: var(--mk-space-12);
+      flex: none;
+      padding: var(--mk-space-4) var(--mk-space-16) calc(var(--mk-space-24) + var(--mk-safe-area-bottom));
+    }
+  }
+}
+
+@media (max-width: 1023px) {
+  /* Override the unlayered .mk-dialog bridge only for forms with compact actions. */
+  .surface.splitSurface {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    padding: 0;
+    overflow: clip;
   }
 }

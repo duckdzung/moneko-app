@@ -50,6 +50,39 @@ test('DUC-17: development catalog uses native controls, loading, labels and resp
   }
 });
 
+for (const [width, height] of [[390, 480], [320, 844], [390, 844]]) {
+  test(`Quick Add fields scroll without moving Save at ${width}×${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.clock.setFixedTime(new Date('2026-12-03T17:30:00Z'));
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Thêm giao dịch', exact: true }).filter({ visible: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Thêm giao dịch' });
+    const save = dialog.getByRole('button', { name: 'Lưu giao dịch', exact: true });
+    await expect(save).toBeInViewport({ ratio: 1 });
+    const savePosition = await save.boundingBox();
+
+    for (const field of [
+      dialog.getByRole('button', { name: /^Danh mục / }),
+      dialog.getByRole('button', { name: 'Hôm nay', exact: true }),
+      dialog.getByRole('textbox', { name: /Ghi chú/ }),
+    ]) {
+      for (let step = 0; step < 20; step++) {
+        if (await field.evaluate(el => el === document.activeElement)) break;
+        await page.keyboard.press('Tab');
+      }
+      await expect(field).toBeFocused();
+      // Checking the hit target also catches an action bar painted over a field.
+      await expect.poll(() => field.evaluate(el => {
+        const { left, width, top, height } = el.getBoundingClientRect();
+        return [0.2, 0.5, 0.8].every(fraction =>
+          el.contains(document.elementFromPoint(left + width / 2, top + height * fraction)));
+      })).toBe(true);
+      await expect(save).toBeInViewport({ ratio: 1 });
+      expect(await save.boundingBox()).toEqual(savePosition);
+    }
+  });
+}
+
 test('DUC-17: migrated transaction form keeps focus ownership, dirty guard and short sheet', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-12-03T17:30:00Z'));
   await page.goto('/');
