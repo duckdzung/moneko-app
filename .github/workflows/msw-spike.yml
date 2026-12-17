@@ -30,9 +30,9 @@ jobs:
       - name: Verify adopted locked candidate
         run: |
           mkdir -p msw-evidence
-          node --input-type=module -e 'import fs from "node:fs"; const read=n=>JSON.parse(fs.readFileSync("node_modules/"+n+"/package.json","utf8")); const m=read("msw"); console.log(JSON.stringify({node:process.version,msw:m.version,engines:m.engines,peerDependencies:m.peerDependencies,dependencies:m.dependencies,vite:read("vite").version,typescript:read("typescript").version},null,2)); if(m.version!=="2.15.0"||read("vite").version!=="6.4.5"||read("typescript").version!=="5.7.3")process.exit(1)' | tee msw-evidence/versions.json
+          node --input-type=module -e 'import fs from "node:fs"; const read=n=>JSON.parse(fs.readFileSync("node_modules/"+n+"/package.json","utf8")); const m=read("msw"); console.log(JSON.stringify({node:process.version,msw:m.version,engines:m.engines,peerDependencies:m.peerDependencies,dependencies:m.dependencies,vite:read("vite").version,typescript:read("typescript").version},null,2)); if(m.version!=="2.15.0"||read("vite").version!=="6.4.6"||read("typescript").version!=="5.7.3")process.exit(1)' | tee msw-evidence/versions.json
           node --input-type=module -e 'import fs from "node:fs"; const m=JSON.parse(fs.readFileSync("node_modules/msw/package.json","utf8")); console.log("MSW TS peer:",m.peerDependencies?.typescript); if(m.peerDependencies?.typescript!==">= 4.8.x")process.exit(1)'
-          test "$(git hash-object yarn.lock)" = 82942896b7955c8fe6abd197700a79f6d902a3ac
+          test "$(git hash-object yarn.lock)" = ae8c86959a6a7948aeda3aaa522338aa95739987
           cp package.json yarn.lock msw-evidence/
           git diff --exit-code -- package.json yarn.lock
       - name: Audit resolved candidate graph in isolation
